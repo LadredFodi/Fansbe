@@ -1,0 +1,101 @@
+import jwt
+import logging
+import smtplib
+import aiosmtplib
+from email.message import EmailMessage
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.future import select
+from datetime import datetime, timedelta
+from pydantic import EmailStr
+
+from auth.db.db import AsyncSessionLocal
+from auth.db.models import User
+from auth.config.settings import settings
+
+
+JWT_SECRET = settings.SECRET_KEY
+JWT_ALGORITHM = settings.JWT_ALGORITHM
+JWT_EXPIRE_MINUTES = 60
+
+# Отправляем письмо
+async def send_message(email: str, code: int) -> bool:
+    try:
+        msg = EmailMessage()
+        msg['Subject'] = 'Подтверждение регистрации'
+        msg['From'] = settings.EMAIL_SENDER
+        msg['To'] = email
+        msg.set_content(f'Ваш однорзаовый код: {code}!')
+
+        async with aiosmtplib.SMTP(hostname='smtp.gmail.com', port=465, use_tls=True) as smtp:
+            await smtp.login(settings.EMAIL_SENDER, settings.EMAIL_PASSWORD)
+            await smtp.send_message(msg)
+
+        logging.info("Письмо отправлено!")
+        return True
+    except Exception as e:
+        logging.info(f'Ошибка: {e}')
+        return False
+    
+
+# Создать пользователя
+async def create_user(username: str, password: str, email: EmailStr) -> bool:
+    async with AsyncSessionLocal() as db:
+        try:
+            user = User(username=username, password=password, email=email)
+            db.add(user)
+            await db.commit()
+            
+            if username == 'temp_user':
+                await db.refresh(user)
+                user.username = f"user{user.id}"
+                await db.commit()
+            
+            return True
+        except IntegrityError:
+            await db.rollback()
+            #logging.info(f"User creation failed for {username}. Username or email may already exist.")
+            return False
+        except Exception as e:
+            await db.rollback()
+            #logging.error(f"Error creating user {username}: {str(e)}")
+            return False
+
+
+# Обновить пароль пользователя
+async def update_user_password(username: str, new_password: str):
+    async with AsyncSessionLocal() as db:
+        try:
+            result = await db.execute(
+                select(User).filter(User.username == username)
+            )
+            user = result.scalar_one_or_none()
+            
+            if user:
+                user.password = new_password
+                await db.commit()
+                return user
+            return None
+        except Exception as e:
+            await db.rollback()
+            #logging.error(f"Error updating password for user {username}: {str(e)}")
+            return None
+
+
+# Создать JWT токен доступа
+def create_access_token(data: dict, expires_delta: timedelta = None) -> str:
+    to_encode = data.copy()
+    expire = datetime.now() + (expires_delta or timedelta(minutes=JWT_EXPIRE_MINUTES))
+    to_encode.update({"exp": expire})
+    encoded_jwt = jwt.encode(to_encode, JWT_SECRET, algorithm=JWT_ALGORITHM)
+    return encoded_jwt
+
+
+# Декодировать JWT токен доступа
+def decode_access_token(token: str):
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        return payload
+    except jwt.ExpiredSignatureError:
+        return None
+    except jwt.InvalidTokenError:
+        return None
