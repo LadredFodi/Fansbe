@@ -1,12 +1,14 @@
 from fastapi import APIRouter, Request, Depends, Form
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 import logging
 import random
 
 from .config.config import oauth
-from .services.utils import create_user, update_user_password, create_access_token, send_message
+from .services.utils import create_user, update_user_password, create_access_token, send_message, get_password_hash, verify_password, create_refresh_token, decode_refresh_token
 from .services.selector import get_user_by_username, get_current_user, get_user_by_email
+from .config.settings import settings
+from .config.variables import SecureDict
 
 router = APIRouter()
 
@@ -14,7 +16,8 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/token")
 
 logging.basicConfig(level=logging.INFO)
 
-verification_codes = {}
+verification_codes = SecureDict()
+
 
 # Запрос на регистрацию
 @router.post("/register/request", response_class=JSONResponse)
@@ -39,7 +42,6 @@ async def request_registration(username: str = Form(...), password: str = Form(.
 @router.post("/register/verify", response_class=JSONResponse)
 async def verify_registration(email: str = Form(...), code: str = Form(...)):
     verification_data = verification_codes.get(email)
-    
     if not verification_data:
         return JSONResponse({"detail": "Код подтверждения не запрошен или истек"}, status_code=400)
     
@@ -53,9 +55,12 @@ async def verify_registration(email: str = Form(...), code: str = Form(...)):
             "detail": f"Неверный код. Осталось попыток: {verification_data['attempts']}"
         }, status_code=400)
     
+
+    password = await get_password_hash(verification_data["password"])
+
     result = await create_user(
         verification_data["username"],
-        verification_data["password"],
+        password,
         email
     )
     
@@ -71,16 +76,67 @@ async def verify_registration(email: str = Form(...), code: str = Form(...)):
 @router.post("/token", response_class=JSONResponse)
 async def login(form_data: OAuth2PasswordRequestForm = Depends()):
     user = await get_user_by_username(form_data.username)
-    if not user or user.password != form_data.password:
+    if not user or not await verify_password(form_data.password, user.password):
         return JSONResponse({"detail": "Неверные учетные данные"}, status_code=400)
+    
     access_token = create_access_token({"sub": user.username})
-    return {"access_token": access_token, "token_type": "bearer"}
+    refresh_token = create_refresh_token({"sub": user.username})
+    
+    return {
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "token_type": "bearer"
+    }
 
 
-# Получение профиля пользователя
-@router.get('/profile', response_class=JSONResponse)
-async def profile(current_user=Depends(get_current_user)):
-    return {"username": current_user.username}
+# Обновление токена
+@router.post("/refresh", response_class=JSONResponse)
+async def refresh(refresh_token: str = Form(...)):
+    payload = decode_refresh_token(refresh_token)
+    if not payload:
+        return JSONResponse({"detail": "Не корректыный refresh_token"}, status_code=401)
+        
+    username = payload.get("sub")
+    if not username:
+        return JSONResponse({"detail": "Не корректыный refresh_token"}, status_code=401)
+        
+    user = await get_user_by_username(username)
+    if not user:
+        return JSONResponse({"detail": "Пользователь не найден"}, status_code=404)
+    
+    oauth_provider = payload.get("oauth_provider")
+    oauth_token = payload.get("oauth_token")
+    
+    if oauth_provider and oauth_token:
+        try:
+            if oauth_provider == "google":
+                new_token = await oauth.google.refresh_token(oauth_token)
+                oauth_refresh_token = new_token.get("refresh_token", oauth_token)
+            elif oauth_provider == "x":
+                new_token = await oauth.x.refresh_token(oauth_token)
+                oauth_refresh_token = new_token.get("refresh_token", oauth_token)
+            else:
+                return JSONResponse({"detail": "Неизвестный OAuth провайдер"}, status_code=400)
+                
+            token_data = {
+                "sub": username,
+                "oauth_provider": oauth_provider,
+                "oauth_token": oauth_refresh_token
+            }
+        except Exception as e:
+            logging.error(f"Не удалось обновить OAuth токен: {str(e)}")
+            token_data = {"sub": username}
+    else:
+        token_data = {"sub": username}
+        
+    new_access_token = create_access_token(token_data)
+    new_refresh_token = create_refresh_token(token_data)
+    
+    return {
+        "access_token": new_access_token,
+        "refresh_token": new_refresh_token,
+        "token_type": "bearer"
+    }
 
 
 # Редирект на Google
@@ -117,9 +173,17 @@ async def auth_google_callback(request: Request):
             user = await get_user_by_email(email)
         else:
             await update_user_password(user.username, 'oauth_google')
-        access_token = create_access_token({"sub": user.username})
         
-        return JSONResponse({"access_token": access_token})
+        token_data = {
+            "sub": user.username,
+            "oauth_provider": "google",
+            "oauth_token": token.get("refresh_token"),
+        }
+        
+        access_token = create_access_token(token_data)
+        refresh_token = create_refresh_token(token_data)
+        
+        return RedirectResponse(f'{settings.REDIRECT_URL}/?token={access_token}&refresh_token={refresh_token}')
     except Exception as e:
         return JSONResponse({"detail": f"Ошибка входа через Google: {str(e)}"}, status_code=500)
 
@@ -154,9 +218,38 @@ async def auth_x_callback(request: Request):
             await create_user(username, 'oauth_x', f'{username}@x.com')
         else:
             await update_user_password(username, 'oauth_x')
-            
-        access_token = create_access_token({"sub": username})
-        return JSONResponse({"access_token": access_token})
+        
+        token_data = {
+            "sub": username,
+            "oauth_provider": "x",
+            "oauth_token": token.get("refresh_token"),
+        }
+        
+        access_token = create_access_token(token_data)
+        refresh_token = create_refresh_token(token_data)
+        
+        return RedirectResponse(f'{settings.REDIRECT_URL}/?token={access_token}&refresh_token={refresh_token}')
         
     except Exception as e:
         return JSONResponse({"detail": f"Ошибка входа через X: {str(e)}"}, status_code=500)
+    
+
+# Получение профиля пользователя
+@router.get('/profile', response_class=JSONResponse)
+async def profile(current_user=Depends(get_current_user)):
+    return {"username": current_user.username}
+
+
+@router.post('/change-password', response_class=JSONResponse)
+async def change_password(
+    current_password: str = Form(...),
+    new_password: str = Form(...),
+    current_user=Depends(get_current_user)
+):
+    if not await verify_password(current_password, current_user.password):
+        return JSONResponse({"detail": "Неверный текущий пароль"}, status_code=400)
+    
+    if await update_user_password(current_user.username, new_password):
+        return JSONResponse({"detail": "Пароль успешно изменен"})
+    
+    return JSONResponse({"detail": "Ошибка при изменении пароля"}, status_code=500)

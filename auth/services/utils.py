@@ -1,12 +1,14 @@
 import jwt
 import logging
-import smtplib
+import asyncio
 import aiosmtplib
 from email.message import EmailMessage
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.future import select
 from datetime import datetime, timedelta
 from pydantic import EmailStr
+from passlib.context import CryptContext
+
 
 from auth.db.db import AsyncSessionLocal
 from auth.db.models import User
@@ -16,6 +18,23 @@ from auth.config.settings import settings
 JWT_SECRET = settings.SECRET_KEY
 JWT_ALGORITHM = settings.JWT_ALGORITHM
 JWT_EXPIRE_MINUTES = 60
+
+
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+# Проверяем пароль
+async def verify_password(plain_password: str, hashed_password: str) -> bool:
+    return await asyncio.to_thread(
+        pwd_context.verify, 
+        plain_password, 
+        hashed_password
+    )
+
+
+# Хеширует пароль
+async def get_password_hash(password: str) -> str:
+    return await asyncio.to_thread(pwd_context.hash, password)
+
 
 # Отправляем письмо
 async def send_message(email: str, code: int) -> bool:
@@ -71,14 +90,15 @@ async def update_user_password(username: str, new_password: str):
             user = result.scalar_one_or_none()
             
             if user:
-                user.password = new_password
+                hashed_password = await get_password_hash(new_password)
+                user.password = hashed_password
                 await db.commit()
-                return user
-            return None
+                return True
+            return False
         except Exception as e:
             await db.rollback()
-            #logging.error(f"Error updating password for user {username}: {str(e)}")
-            return None
+            logging.error(f"Error updating password for user {username}: {str(e)}")
+            return False
 
 
 # Создать JWT токен доступа
@@ -90,10 +110,30 @@ def create_access_token(data: dict, expires_delta: timedelta = None) -> str:
     return encoded_jwt
 
 
+# Создать refresh token
+def create_refresh_token(data: dict, expires_delta: timedelta = None) -> str:
+    to_encode = data.copy()
+    expire = datetime.now() + (expires_delta or timedelta(days=30))  # 30 дней для refresh token
+    to_encode.update({"exp": expire})
+    encoded_jwt = jwt.encode(to_encode, settings.REFRESH_TOKEN_SECRET_KEY, algorithm=JWT_ALGORITHM)
+    return encoded_jwt
+
+
 # Декодировать JWT токен доступа
 def decode_access_token(token: str):
     try:
         payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        return payload
+    except jwt.ExpiredSignatureError:
+        return None
+    except jwt.InvalidTokenError:
+        return None
+
+
+# Декодировать refresh token
+def decode_refresh_token(token: str):
+    try:
+        payload = jwt.decode(token, settings.REFRESH_TOKEN_SECRET_KEY, algorithms=[JWT_ALGORITHM])
         return payload
     except jwt.ExpiredSignatureError:
         return None

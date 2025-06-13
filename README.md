@@ -9,6 +9,7 @@
 
 ```env
 SECRET_KEY=ваш_секретный_ключ
+REFRESH_TOKEN_SECRET_KEY=ваш_секретный_ключ_для_рефреш_токена
 GOOGLE_CLIENT_ID=ваш_google_client_id
 GOOGLE_CLIENT_SECRET=ваш_google_client_secret
 X_CLIENT_ID=ваш_x_client_id
@@ -17,6 +18,9 @@ JWT_ALGORITHM=HS256
 DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/posts
 EMAIL_SENDER=ваша_почта@example.com
 EMAIL_PASSWORD=пароль_приложения_почты
+REDIRECT_URL=url_для_редиректа_после_oauth
+OAUTH_REFRESH_TOKEN_EXPIRE_DAYS=30
+OAUTH_ACCESS_TOKEN_EXPIRE_MINUTES=60
 ```
 
 ## Установка и настройка
@@ -36,9 +40,7 @@ docker-compose up --build
 
 API будет доступен по адресу `http://localhost:8000`
 
-## Конечные точки API
-
-### Аутентификация
+### Authentication API
 
 #### Регистрация
 
@@ -86,9 +88,55 @@ API будет доступен по адресу `http://localhost:8000`
   ```json
   {
     "access_token": "string", // JWT токен
+    "refresh_token": "string", // Refresh токен
     "token_type": "bearer"
   }
   ```
+
+- `POST /refresh`
+
+  ```json
+  {
+    "refresh_token": "string" // Refresh токен
+  }
+  ```
+
+  - Для обычной авторизации: создаёт новую пару токенов
+  - Для OAuth авторизации: обновляет токены с провайдером (Google или X) и создаёт новую пару токенов
+
+  Ответ:
+
+  ```json
+  {
+    "access_token": "string", // Новый JWT токен
+    "refresh_token": "string", // Новый refresh токен
+    "token_type": "bearer"
+  }
+  ```
+
+  Коды ответа:
+
+  - `200`: Токены успешно обновлены
+  - `401`: Некорректный refresh токен
+  - `404`: Пользователь не найден
+  - `400`: Неизвестный OAuth провайдер
+
+- `POST /change-password`
+
+  - Требуется: Bearer токен в заголовке Authorization
+
+  ```json
+  {
+    "current_password": "string", // Текущий пароль
+    "new_password": "string" // Новый пароль
+  }
+  ```
+
+  Ответ:
+
+  - `200`: Пароль успешно изменен
+  - `400`: Неверный текущий пароль
+  - `500`: Ошибка при изменении пароля
 
 - `GET /profile`
   - Требуется: Bearer токен в заголовке Authorization
@@ -107,24 +155,16 @@ API будет доступен по адресу `http://localhost:8000`
 
 - `GET /auth/google/callback`
 
-  - Ответ после успешной авторизации через Google:
-    ```json
-    {
-      "access_token": "string" // JWT токен
-    }
-    ```
+  - После успешной авторизации через Google, произойдет редирект на `REDIRECT_URL/?token={access_token}&refresh_token={refresh_token}`
+  - Токены включают информацию о провайдере OAuth и refresh token от Google
 
 - `GET /auth/x/login`
 
   - Редирект на страницу авторизации X (Twitter)
 
 - `GET /auth/x/callback`
-  - Ответ после успешной авторизации через X:
-    ```json
-    {
-      "access_token": "string" // JWT токен
-    }
-    ```
+  - После успешной авторизации через X, произойдет редирект на `REDIRECT_URL/?token={access_token}&refresh_token={refresh_token}`
+  - Токены включают информацию о провайдере OAuth и refresh token от X
 
 ## Документация
 
