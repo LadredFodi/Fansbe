@@ -4,11 +4,11 @@ from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 import logging
 import random
 
-from .config.config import oauth
-from .services.utils import create_user, update_user_password, create_access_token, send_message, get_password_hash, verify_password, create_refresh_token, decode_refresh_token
-from .services.selector import get_user_by_username, get_current_user, get_user_by_email
-from .config.settings import settings
-from .config.variables import SecureDict
+from config.config import oauth
+from services.utils import create_user, update_user_password, create_access_token, send_message, get_password_hash, verify_password, create_refresh_token, decode_refresh_token
+from services.selector import get_user_by_username, get_current_user, get_user_by_email
+from config.settings import settings
+from config.variables import SecureDict
 
 router = APIRouter()
 
@@ -140,14 +140,14 @@ async def refresh(refresh_token: str = Form(...)):
 
 
 # Редирект на Google
-@router.get('/auth/google/login')
+@router.get('/google/login')
 async def auth_google_login(request: Request):
     redirect_uri = "http://localhost:8000/auth/google/callback"
     return await oauth.google.authorize_redirect(request, redirect_uri)
 
 
 # OAuth авторизация google
-@router.get('/auth/google/callback')
+@router.get('/google/callback')
 async def auth_google_callback(request: Request):
     try:
         token = await oauth.google.authorize_access_token(request)
@@ -189,14 +189,14 @@ async def auth_google_callback(request: Request):
 
 
 # Редирект на X
-@router.get('/auth/x/login')
+@router.get('/x/login')
 async def auth_x_login(request: Request):
     redirect_uri = "http://localhost:8000/auth/x/callback"
     return await oauth.x.authorize_redirect(request, redirect_uri)
 
 
 # OAuth авторизация X (Twitter)
-@router.get('/auth/x/callback')
+@router.get('/x/callback')
 async def auth_x_callback(request: Request):
     try:
         token = await oauth.x.authorize_access_token(request)

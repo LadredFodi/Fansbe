@@ -2,9 +2,9 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.future import select
 
-from auth.db.db import AsyncSessionLocal
-from auth.db.models import User
-from auth.services.utils import decode_access_token
+from db.db import AsyncSessionLocal
+from db.models import User
+from services.utils import decode_access_token
 
 
 # Найти пользователя по username

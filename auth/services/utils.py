@@ -10,9 +10,9 @@ from pydantic import EmailStr
 from passlib.context import CryptContext
 
 
-from auth.db.db import AsyncSessionLocal
-from auth.db.models import User
-from auth.config.settings import settings
+from db.db import AsyncSessionLocal
+from db.models import User
+from config.settings import settings
 
 
 JWT_SECRET = settings.SECRET_KEY

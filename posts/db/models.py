@@ -1,7 +1,7 @@
 from datetime import datetime
 from sqlalchemy import Column, Integer, String, Boolean, DateTime
 
-from posts.db.db import Base    
+from db.db import Base    
 
 class Posts(Base):
     __tablename__ = "posts"
