@@ -190,8 +190,37 @@ docker-compose up --build
 #### Посты
 
 - `GET /get-post`
-  - Базовый эндпоинт для получения постов (в разработке)
-  - Ответ: `{"message": "Hello World!"}`
+  Ответ:
+
+  ```json
+  {
+    "id": "int",
+    "model_id": "int",
+    "media_url": "string",
+    "caption": "string",
+    "is_locked": "bool",
+    "locked_type": "int",
+    "scheduled_at": "datetime",
+    "is_mass_message": "bool",
+    "is_public": "bool",
+    "created_at": "datetime"
+  }
+  ```
+
+- `GET /new-post`
+  Ответ:
+
+  201 - Успешно
+
+  ```json
+  { "message": "Пост успешно создан" }
+  ```
+
+  400 - Ошибка
+
+  ```json
+  { "message": "Ошибка создания поста" }
+  ```
 
 ## Документация API
 

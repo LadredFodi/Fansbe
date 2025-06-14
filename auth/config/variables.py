@@ -1,5 +1,9 @@
 import json
 from cryptography.fernet import Fernet
+from fastapi.security import OAuth2PasswordRequestForm
+from pydantic import EmailStr
+from typing import Annotated
+from fastapi import Form
 
 from .settings import settings
 
@@ -37,3 +41,12 @@ class SecureDict:
             if default is not None:
                 return default
             raise
+
+
+class OAuth2PasswordRequestFormWithEmail(OAuth2PasswordRequestForm):
+    def __init__(
+        self,
+        email: Annotated[EmailStr, Form()],
+        password: Annotated[str, Form()],
+    ):
+        super().__init__(username=email, password=password)

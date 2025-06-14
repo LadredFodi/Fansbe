@@ -5,10 +5,14 @@ import logging
 import random
 
 from config.config import oauth
-from services.utils import create_user, update_user_password, create_access_token, send_message, get_password_hash, verify_password, create_refresh_token, decode_refresh_token
+from services.utils import (
+    create_user, update_user_password, create_access_token,
+    send_message, get_password_hash, verify_password,
+    create_refresh_token, decode_refresh_token)
 from services.selector import get_user_by_username, get_current_user, get_user_by_email
 from config.settings import settings
-from config.variables import SecureDict
+from config.variables import SecureDict, OAuth2PasswordRequestFormWithEmail
+from schemas.user import User, UserVerification
 
 router = APIRouter()
 
@@ -21,17 +25,17 @@ verification_codes = SecureDict()
 
 # Запрос на регистрацию
 @router.post("/register/request", response_class=JSONResponse)
-async def request_registration(username: str = Form(...), password: str = Form(...), email: str = Form(...)):
-    if await get_user_by_username(username) or await get_user_by_email(email):
+async def request_registration(user: User):
+    if await get_user_by_username(user.username) or await get_user_by_email(user.email):
         return JSONResponse({"detail": "Пользователь уже существует"}, status_code=400)
     
     code = random.randint(100000, 999999)
 
-    if await send_message(email, code):
-        verification_codes[email] = {
+    if await send_message(user.email, code):
+        verification_codes[user.email] = {
             "code": str(code),
-            "username": username,
-            "password": password,
+            "username": user.username,
+            "password": user.password,
             "attempts": 3
         }
         return JSONResponse({"detail": "Код подтверждения отправлен на email"})
@@ -40,16 +44,16 @@ async def request_registration(username: str = Form(...), password: str = Form(.
 
 # Подтверждение регистрации
 @router.post("/register/verify", response_class=JSONResponse)
-async def verify_registration(email: str = Form(...), code: str = Form(...)):
-    verification_data = verification_codes.get(email)
+async def verify_registration(user_verification: UserVerification):
+    verification_data = verification_codes.get(user_verification.email)
     if not verification_data:
         return JSONResponse({"detail": "Код подтверждения не запрошен или истек"}, status_code=400)
     
     if verification_data["attempts"] <= 0:
-        verification_codes.pop(email)
+        verification_codes.pop(user_verification.email)
         return JSONResponse({"detail": "Превышено количество попыток. Запросите новый код."}, status_code=400)
     
-    if code != verification_data["code"]:
+    if user_verification.code != verification_data["code"]:
         verification_data["attempts"] -= 1
         return JSONResponse({
             "detail": f"Неверный код. Осталось попыток: {verification_data['attempts']}"
@@ -61,10 +65,10 @@ async def verify_registration(email: str = Form(...), code: str = Form(...)):
     result = await create_user(
         verification_data["username"],
         password,
-        email
+        user_verification.email
     )
     
-    verification_codes.pop(email)
+    verification_codes.pop(user_verification.email)
     
     if not result:
         return JSONResponse({"detail": "Ошибка при создании пользователя"}, status_code=500)
@@ -74,13 +78,13 @@ async def verify_registration(email: str = Form(...), code: str = Form(...)):
 
 # Авторизация
 @router.post("/token", response_class=JSONResponse)
-async def login(form_data: OAuth2PasswordRequestForm = Depends()):
-    user = await get_user_by_username(form_data.username)
+async def login(form_data: OAuth2PasswordRequestFormWithEmail = Depends()):
+    user = await get_user_by_email(form_data.username)
     if not user or not await verify_password(form_data.password, user.password):
         return JSONResponse({"detail": "Неверные учетные данные"}, status_code=400)
     
-    access_token = create_access_token({"sub": user.username})
-    refresh_token = create_refresh_token({"sub": user.username})
+    access_token = create_access_token({"sub": user.email})
+    refresh_token = create_refresh_token({"sub": user.email})
     
     return {
         "access_token": access_token,
