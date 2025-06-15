@@ -81,11 +81,11 @@ async def create_user(username: str, password: str, email: EmailStr) -> bool:
 
 
 # Обновить пароль пользователя
-async def update_user_password(username: str, new_password: str):
+async def update_user_password(email: str, new_password: str):
     async with AsyncSessionLocal() as db:
         try:
             result = await db.execute(
-                select(User).filter(User.username == username)
+                select(User).filter(User.email ==email)
             )
             user = result.scalar_one_or_none()
             
@@ -97,7 +97,7 @@ async def update_user_password(username: str, new_password: str):
             return False
         except Exception as e:
             await db.rollback()
-            logging.error(f"Error updating password for user {username}: {str(e)}")
+            #logging.error(f"Error updating password for user {email}: {str(e)}")
             return False
 
 

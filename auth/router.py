@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Request, Depends, Form
 from fastapi.responses import JSONResponse, RedirectResponse
-from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+from fastapi.security import OAuth2PasswordBearer
+from pydantic import EmailStr
 import logging
 import random
 
@@ -13,6 +14,9 @@ from services.selector import get_user_by_username, get_current_user, get_user_b
 from config.settings import settings
 from config.variables import SecureDict, OAuth2PasswordRequestFormWithEmail
 from schemas.user import User, UserVerification
+from schemas.passwords import (
+    ChangePassword, ForgotPasswordEmail, ForgotPasswordVerify, ForgotPasswordReset
+)
 
 router = APIRouter()
 
@@ -246,14 +250,70 @@ async def profile(current_user=Depends(get_current_user)):
 
 @router.post('/change-password', response_class=JSONResponse)
 async def change_password(
-    current_password: str = Form(...),
-    new_password: str = Form(...),
+    data: ChangePassword,
     current_user=Depends(get_current_user)
 ):
-    if not await verify_password(current_password, current_user.password):
+    if not await verify_password(data.current_password, current_user.password):
         return JSONResponse({"detail": "Неверный текущий пароль"}, status_code=400)
     
-    if await update_user_password(current_user.username, new_password):
+    if await update_user_password(current_user.email, data.new_password):
         return JSONResponse({"detail": "Пароль успешно изменен"})
     
     return JSONResponse({"detail": "Ошибка при изменении пароля"}, status_code=500)
+
+
+@router.post('/forgot-password/request', response_class=JSONResponse)
+async def forgot_password_request(email: ForgotPasswordEmail):
+    user = await get_user_by_email(email.email)
+    if not user:
+        return JSONResponse({"detail": "Пользователь с таким email не найден"}, status_code=404)
+    
+    code = random.randint(100000, 999999)
+
+    if await send_message(email.email, code):
+        verification_codes[email.email] = {
+            "code": str(code),
+            "attempts": 3,
+            "verified": False
+        }
+        return JSONResponse({"detail": "Код подтверждения отправлен на email"})
+    return JSONResponse({"detail": "Ошибка отправки кода подтверждения"}, status_code=500)
+
+
+@router.post('/forgot-password/verify', response_class=JSONResponse)
+async def forgot_password_verify(verify_data: ForgotPasswordVerify):
+    verification_data = verification_codes.get(verify_data.email)
+    if not verification_data:
+        return JSONResponse({"detail": "Код подтверждения не запрошен или истек"}, status_code=400)
+    
+    if verification_data["attempts"] <= 0:
+        verification_codes.pop(verify_data.email)
+        return JSONResponse({"detail": "Превышено количество попыток. Запросите новый код."}, status_code=400)
+    
+    if verify_data.code != verification_data["code"]:
+        verification_data["attempts"] -= 1
+        return JSONResponse({
+            "detail": f"Неверный код. Осталось попыток: {verification_data['attempts']}"
+        }, status_code=400)
+    
+    verification_data["verified"] = True
+    verification_codes[verify_data.email] = verification_data
+    return JSONResponse({"detail": "Код подтверждения верный"})
+
+
+@router.post('/forgot-password/reset', response_class=JSONResponse)
+async def forgot_password_reset(reset_data: ForgotPasswordReset):
+    verification_data = verification_codes.get(reset_data.email)
+    if not verification_data:
+        return JSONResponse({"detail": "Код подтверждения не запрошен или истек"}, status_code=400)
+    
+    if not verification_data.get("verified", False):
+        return JSONResponse({"detail": "Необходимо сначала подтвердить код"}, status_code=400)
+
+    password = reset_data.new_password
+    if await update_user_password(reset_data.email, password):
+        verification_codes.pop(reset_data.email)
+        return JSONResponse({"detail": "Пароль успешно изменен"})
+    
+    return JSONResponse({"detail": "Ошибка при изменении пароля"}, status_code=500)
+    
