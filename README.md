@@ -8,27 +8,36 @@
 
 ## Описание проекта
 
-Проект состоит из двух микросервисов:
+Проект представляет собой **микросервисную архитектуру** с тремя основными сервисами:
 
-1. Auth Service (Сервис аутентификации)
-2. Posts Service (Сервис управления постами)
+1. **Auth Service** (Аутентификация) - порт 8001
+2. **Users Service** (Профили пользователей) - порт 8002  
+3. **Posts Service** (Управление постами) - порт 8003
+
+Все запросы проходят через **Nginx reverse proxy** на порт **8000**.
+
+### 🌐 Базовый URL
+```
+http://localhost:8000
+```
+
+### 📊 Структура URL
+```
+http://localhost:8000/{сервис}/{эндпоинт}
+```
 
 ## Переменные окружения
 
-Создайте файл `.env` в корневой директории со следующими переменными:
+Создайте файлы `.env` в директориях каждого сервиса со следующими переменными:
 
+### Auth Service (.env)
 ```env
-# Общие настройки
 SECRET_KEY=ваш_секретный_ключ
 JWT_ALGORITHM=HS256
-DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/db
-
-# Настройки Auth сервиса
+DATABASE_URL=postgresql+asyncpg://postgres:postgres@auth_db:5432/auth_db
 REFRESH_TOKEN_SECRET_KEY=ваш_секретный_ключ_для_рефреш_токена
 EMAIL_SENDER=ваша_почта@example.com
 EMAIL_PASSWORD=пароль_приложения_почты
-
-# Настройки OAuth
 GOOGLE_CLIENT_ID=ваш_google_client_id
 GOOGLE_CLIENT_SECRET=ваш_google_client_secret
 X_CLIENT_ID=ваш_x_client_id
@@ -38,16 +47,31 @@ OAUTH_REFRESH_TOKEN_EXPIRE_DAYS=30
 OAUTH_ACCESS_TOKEN_EXPIRE_MINUTES=60
 ```
 
+### Users Service (.env)
+```env
+SECRET_KEY=ваш_секретный_ключ
+JWT_ALGORITHM=HS256
+DATABASE_URL=postgresql+asyncpg://postgres:postgres@users_db:5432/users_db
+```
+
+### Posts Service (.env)
+```env
+SECRET_KEY=ваш_секретный_ключ
+JWT_ALGORITHM=HS256
+DATABASE_URL=postgresql+asyncpg://postgres:postgres@posts_db:5432/posts_db
+MEDIA_DIR=/app/media
+```
+
 ## Установка и запуск
 
 1. Клонируйте репозиторий:
 
 ```bash
 git clone <repository-url>
-cd Api
+cd FULL_API
 ```
 
-2. Создайте файл .env с необходимыми переменными окружения
+2. Создайте файлы .env с необходимыми переменными окружения в каждой директории сервиса
 
 3. Запустите проект через Docker Compose:
 
@@ -56,219 +80,334 @@ docker-compose up --build
 ```
 
 После запуска:
+- Auth Service доступен на порту 8001 (через /auth)
+- Users Service доступен на порту 8002 (через /users)  
+- Posts Service доступен на порту 8003 (через /posts)
+- Nginx reverse proxy доступен на порту 8000
 
-- Auth Service будет доступен на порту 8001 (обращаться по /auth)
-- Posts Service будет доступен на порту 8002 (обращаться по /posts)
-- Nginx reverse proxy будет доступен на порту 8000
+**Обращаться к API по:** `http://localhost:8000/{service}/{endpoint}`
 
-Обращаться к api по localhost:8000/service/endpoint
+---
 
-## API Документация
+## 🔐 Auth Service API
 
-### Auth Service (порт 8001)
+### Базовый путь: `/auth`
 
 #### Регистрация
 
-- `POST /register/request`
+**Шаг 1: Запрос регистрации**
+```http
+POST /auth/register/request
+Content-Type: application/json
 
-  ```json
-  {
-    "username": "string",
-    "password": "string",
-    "email": "string"
-  }
-  ```
+{
+  "username": "string",
+  "password": "string", 
+  "email": "string"
+}
+```
 
-  Ответы:
+Ответы:
+- `200`: Код подтверждения отправлен на email
+- `400`: Пользователь уже существует
+- `500`: Ошибка отправки кода
 
-  - `200`: Код подтверждения отправлен на email
-  - `400`: Пользователь уже существует
-  - `500`: Ошибка отправки кода
+**Шаг 2: Подтверждение регистрации**
+```http
+POST /auth/register/verify
+Content-Type: application/json
 
-- `POST /register/verify`
-  ```json
-  {
-    "email": "string",
-    "code": "string" // 6-значный код
-  }
-  ```
-  Ответы:
-  - `200`: Пользователь успешно зарегистрирован
-  - `400`: Неверный код или превышено количество попыток
-  - `500`: Ошибка при создании пользователя
+{
+  "email": "string",
+  "code": "string"
+}
+```
+
+Ответы:
+- `200`: Пользователь успешно зарегистрирован
+- `400`: Неверный код или превышено количество попыток
+- `500`: Ошибка при создании пользователя
 
 #### Авторизация
 
-- `POST /token`
+**Получение токена**
+```http
+POST /auth/token
+Content-Type: application/x-www-form-urlencoded
 
-  ```json
-  {
-    "username": "string",
-    "password": "string"
-  }
-  ```
+username=user@example.com&password=password123
+```
 
-  Ответ:
+Ответ:
+```json
+{
+  "access_token": "string",
+  "refresh_token": "string", 
+  "token_type": "bearer"
+}
+```
 
-  ```json
-  {
-    "access_token": "string",
-    "refresh_token": "string",
-    "token_type": "bearer"
-  }
-  ```
+**Обновление токена**
+```http
+POST /auth/refresh
+Content-Type: application/x-www-form-urlencoded
 
-- `POST /refresh`
-  ```json
-  {
-    "refresh_token": "string"
-  }
-  ```
-  Ответ:
-  ```json
-  {
-    "access_token": "string",
-    "refresh_token": "string",
-    "token_type": "bearer"
-  }
-  ```
-  Коды ответа:
-  - `200`: Токены успешно обновлены
-  - `401`: Некорректный refresh токен
-  - `404`: Пользователь не найден
+refresh_token=your_refresh_token
+```
 
-#### Профиль пользователя
-
-- `POST /change-password`
-
-  ```json
-  {
-    "current_password": "string",
-    "new_password": "string"
-  }
-  ```
-
-  Требуется: Bearer токен
-
-  Ответы:
-
-  - `200`: Пароль успешно изменен
-  - `400`: Неверный текущий пароль
-  - `500`: Ошибка при изменении пароля
-
-- `GET /profile`
-
-  Требуется: Bearer токен
-
-  Ответ:
-
-  ```json
-  {
-    "username": "string"
-  }
-  ```
+Ответы:
+- `200`: Токены успешно обновлены
+- `401`: Некорректный refresh токен
+- `404`: Пользователь не найден
 
 #### OAuth авторизация
 
-- `GET /google/login`
+**Google OAuth**
+```http
+GET /auth/google/login
+```
+Редирект на страницу авторизации Google
 
-  - Редирект на страницу авторизации Google
+```http
+GET /auth/google/callback
+```
+Редирект на `REDIRECT_URL/?token={access_token}&refresh_token={refresh_token}`
 
-- `GET /google/callback`
+**X (Twitter) OAuth**
+```http
+GET /auth/x/login
+```
+Редирект на страницу авторизации X
 
-  - Редирект на `REDIRECT_URL/?token={access_token}&refresh_token={refresh_token}`
+```http
+GET /auth/x/callback
+```
+Редирект на `REDIRECT_URL/?token={access_token}&refresh_token={refresh_token}`
 
-- `GET /x/login`
+#### Управление паролем
 
-  - Редирект на страницу авторизации X (Twitter)
+**Смена пароля**
+```http
+POST /auth/change-password
+Authorization: Bearer {token}
+Content-Type: application/json
 
-- `GET /x/callback`
-  - Редирект на `REDIRECT_URL/?token={access_token}&refresh_token={refresh_token}`
+{
+  "current_password": "string",
+  "new_password": "string"
+}
+```
 
-#### Сброс пароля
+Ответы:
+- `200`: Пароль успешно изменен
+- `400`: Неверный текущий пароль
+- `500`: Ошибка при изменении пароля
 
-- `POST /forgot-password/request`
+**Восстановление пароля**
 
-  ```json
-  {
-    "email": "string"
-  }
-  ```
+Шаг 1: Запрос кода
+```http
+POST /auth/forgot-password/request
+Content-Type: application/json
 
-  Ответы:
+{
+  "email": "string"
+}
+```
 
-  - `200`: Код подтверждения отправлен на email
-  - `404`: Пользователь с таким email не найден
-  - `500`: Ошибка отправки кода
+Шаг 2: Подтверждение кода
+```http
+POST /auth/forgot-password/verify
+Content-Type: application/json
 
-- `POST /forgot-password/verify`
+{
+  "email": "string",
+  "code": "string"
+}
+```
 
-  ```json
-  {
-    "email": "string",
-    "code": "string" // 6-значный код
-  }
-  ```
+Шаг 3: Установка нового пароля
+```http
+POST /auth/forgot-password/reset
+Content-Type: application/json
 
-  Ответы:
+{
+  "email": "string", 
+  "new_password": "string"
+}
+```
 
-  - `200`: Код подтверждения верный
-  - `400`: Неверный код, код истек или превышено количество попыток
+---
 
-- `POST /forgot-password/reset`
-  ```json
-  {
-    "email": "string",
-    "new_password": "string"
-  }
-  ```
-  Ответы:
-  - `200`: Пароль успешно изменен
-  - `400`: Необходимо сначала подтвердить код
-  - `500`: Ошибка при изменении пароля
+## 👥 Users Service API
 
-### Posts Service (порт 8002)
+### Базовый путь: `/users`
+
+#### Пользователи
+
+**Получение всех пользователей**
+```http
+GET /users/all-users
+```
+
+Ответ:
+```json
+{
+  "users": [
+    {
+      "id": 1,
+      "name": "string",
+      "username": "string",
+      "description": "string", 
+      "is_verify": false
+    }
+  ],
+  "total": 1
+}
+```
+
+**Получение профиля**
+```http
+GET /users/profile
+Authorization: Bearer {token}
+```
+
+Или по ID пользователя:
+```http
+GET /users/profile?user_id=123
+```
+
+Ответ:
+```json
+{
+  "id": 1,
+  "name": "string",
+  "username": "string", 
+  "description": "string",
+  "is_verify": false
+}
+```
+
+**Обновление профиля**
+```http
+PUT /users/profile/update
+Authorization: Bearer {token}
+Content-Type: application/json
+
+{
+  "name": "string",
+  "username": "string",
+  "description": "string"
+}
+```
+
+---
+
+## 📝 Posts Service API
+
+### Базовый путь: `/posts`
 
 #### Посты
 
-- `GET /get-post`
-  Ответ:
+**Получение всех постов**
+```http
+GET /posts/get-posts
+```
 
-  ```json
-  {
-    "id": "int",
-    "model_id": "int",
-    "media_url": "string",
-    "caption": "string",
-    "is_locked": "bool",
-    "locked_type": "int",
-    "scheduled_at": "datetime",
-    "is_mass_message": "bool",
-    "is_public": "bool",
-    "created_at": "datetime"
-  }
-  ```
+Ответ:
+```json
+{
+  "posts": [
+    {
+      "description": "string",
+      "media": [
+        {
+          "url": "/posts/media/filename.jpg",
+          "type": "string"
+        }
+      ],
+      "price": 100.0,
+      "is_closed": false,
+      "is_vip": false,
+      "created_at": "2023-12-01T10:00:00"
+    }
+  ]
+}
+```
 
-- `GET /new-post`
-  Ответ:
+**Получение моих постов**
+```http
+GET /posts/my-posts
+Authorization: Bearer {token}
+```
 
-  201 - Успешно
+**Создание поста**
+```http
+POST /posts/create-new-post
+Authorization: Bearer {token}
+Content-Type: multipart/form-data
 
-  ```json
-  { "message": "Пост успешно создан" }
-  ```
+request: {
+  "description": "string",
+  "is_closed": false,
+  "is_vip": false, 
+  "price": 50.0
+}
+uploaded_files: [файлы]
+```
 
-  400 - Ошибка
+Ответы:
+- `201`: Пост успешно создан
+- `400`: Ошибка создания поста
 
-  ```json
-  { "message": "Ошибка создания поста" }
-  ```
+**Получение медиафайлов**
+```http
+GET /posts/media/{filename}
+```
 
-## Документация API
+---
 
-Интерактивная документация доступна по следующим адресам:
+## 🔑 Аутентификация
 
-- Auth Service Swagger UI: `http://localhost:8000/auth/docs`
-- Auth Service ReDoc: `http://localhost:8000/auth/redoc`
-- Posts Service Swagger UI: `http://localhost:8000/posts/docs`
-- Posts Service ReDoc: `http://localhost:8000/posts/redoc`
+Для защищенных эндпоинтов используйте Bearer токен в заголовке:
+
+```http
+Authorization: Bearer {your_access_token}
+```
+
+---
+
+## 📚 Интерактивная документация
+
+Swagger UI документация доступна по адресам:
+
+- **Auth Service**: `http://localhost:8000/auth/docs`
+- **Users Service**: `http://localhost:8000/users/docs`  
+- **Posts Service**: `http://localhost:8000/posts/docs`
+
+ReDoc документация:
+
+- **Auth Service**: `http://localhost:8000/auth/redoc`
+- **Users Service**: `http://localhost:8000/users/redoc`
+- **Posts Service**: `http://localhost:8000/posts/redoc`
+
+---
+
+## ⚠️ Важные особенности
+
+- **CORS**: Настроен для всех источников
+- **Максимальный размер файла**: 100MB (настройка nginx)
+- **Kafka**: Используется для межсервисной коммуникации между auth и users сервисами
+- **База данных**: PostgreSQL (отдельная БД для каждого сервиса)
+- **Токены**: JWT с отдельными access и refresh токенами
+- **Email верификация**: Отправка кодов подтверждения при регистрации и восстановлении пароля
+
+---
+
+## 🏗️ Архитектура
+
+- **Микросервисы**: Каждый сервис работает независимо
+- **Message Broker**: Apache Kafka для асинхронного обмена сообщениями
+- **Reverse Proxy**: Nginx для маршрутизации запросов
+- **Базы данных**: Отдельная PostgreSQL для каждого сервиса
+- **Контейнеризация**: Docker и Docker Compose
