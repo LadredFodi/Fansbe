@@ -10,5 +10,5 @@ class User(Base):
     username = Column(String, unique=True, index=True, nullable=True)
     password = Column(String, nullable=False)
     email = Column(String, nullable=False, unique=True)
-    avatar = Column(String, nullable=True)
+
 

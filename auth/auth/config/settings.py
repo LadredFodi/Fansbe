@@ -13,10 +13,12 @@ class Settings(BaseSettings):
     X_CLIENT_ID: str
     X_CLIENT_SECRET: str
     
-    OAUTH_REFRESH_TOKEN_EXPIRE_DAYS: int = 30
-    OAUTH_ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+    OAUTH_REFRESH_TOKEN_EXPIRE_DAYS: str
+    OAUTH_ACCESS_TOKEN_EXPIRE_MINUTES: str
 
     JWT_ALGORITHM: str
+    JWT_EXPIRE_MINUTES: str
+    JWT_REFRESH_DAYS: str
 
     DATABASE_URL: str
 
@@ -26,7 +28,9 @@ class Settings(BaseSettings):
     REDIRECT_URL: str
 
     VERIFICATION_CODES_KEY: str = base64.b64encode(os.urandom(32)).decode()
-
+    
+    KAFKA_BOOTSTRAP_SERVERS: str
+    KAFKA_USER_CREATED_TOPIC: str
     class Config:
         env_file = ".env"
 

@@ -1,15 +1,24 @@
+import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import HTTPBearer
 from starlette.middleware.sessions import SessionMiddleware
 
 from config.settings import settings
-from router import router as posts_router
-from db import db as posts_db
+from router import router
+from db import db
 
+logging.basicConfig(level=logging.INFO)
 
-app = FastAPI(root_path="/posts")
+security = HTTPBearer()
 
-app.include_router(posts_router)
+app = FastAPI(
+    root_path="/posts",
+    title="Posts Micro",
+    version="0.1.1"
+)
+
+app.include_router(router)
 
 app.add_middleware(SessionMiddleware, secret_key=settings.SECRET_KEY)
 
@@ -23,9 +32,10 @@ app.add_middleware(
 
 @app.on_event("startup")
 async def startup():
-    async with posts_db.engine.begin() as conn:
-        await conn.run_sync(posts_db.Base.metadata.create_all)
+    async with db.engine.begin() as conn:
+        await conn.run_sync(db.Base.metadata.create_all)
+    
 
 @app.on_event("shutdown")
 async def shutdown():
-    await posts_db.engine.dispose()
+    await db.engine.dispose()

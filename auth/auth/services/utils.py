@@ -13,11 +13,18 @@ from passlib.context import CryptContext
 from db.db import AsyncSessionLocal
 from db.models import User
 from config.settings import settings
+from .kafka_producer import kafka_producer
 
 
 JWT_SECRET = settings.SECRET_KEY
 JWT_ALGORITHM = settings.JWT_ALGORITHM
-JWT_EXPIRE_MINUTES = 60
+JWT_EXPIRE_MINUTES = int(settings.JWT_EXPIRE_MINUTES)
+JWT_REFRESH_DAYS = int(settings.JWT_REFRESH_DAYS)
+
+EMAIL_SENDER = settings.EMAIL_SENDER
+EMAIL_PASSWORD = settings.EMAIL_PASSWORD
+
+REFRESH_TOKEN_SECRET_KEY = settings.REFRESH_TOKEN_SECRET_KEY
 
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -41,12 +48,12 @@ async def send_message(email: str, code: int) -> bool:
     try:
         msg = EmailMessage()
         msg['Subject'] = 'Подтверждение регистрации'
-        msg['From'] = settings.EMAIL_SENDER
+        msg['From'] = EMAIL_SENDER
         msg['To'] = email
         msg.set_content(f'Ваш однорзаовый код: {code}!')
 
         async with aiosmtplib.SMTP(hostname='smtp.gmail.com', port=465, use_tls=True) as smtp:
-            await smtp.login(settings.EMAIL_SENDER, settings.EMAIL_PASSWORD)
+            await smtp.login(EMAIL_SENDER, EMAIL_PASSWORD)
             await smtp.send_message(msg)
 
         logging.info("Письмо отправлено!")
@@ -63,11 +70,17 @@ async def create_user(username: str, password: str, email: EmailStr) -> bool:
             user = User(username=username, password=password, email=email)
             db.add(user)
             await db.commit()
+            await db.refresh(user)
             
             if username == 'temp_user':
-                await db.refresh(user)
                 user.username = f"user{user.id}"
                 await db.commit()
+            
+            try:
+                await kafka_producer.send_user_created_event(user.id)
+                logging.info(f"Successfully sent user_created event for user {user.id}")
+            except Exception as e:
+                logging.error(f"Failed to send user_created event for user {user.id}: {e}")
             
             return True
         except IntegrityError:
@@ -113,9 +126,9 @@ def create_access_token(data: dict, expires_delta: timedelta = None) -> str:
 # Создать refresh token
 def create_refresh_token(data: dict, expires_delta: timedelta = None) -> str:
     to_encode = data.copy()
-    expire = datetime.now() + (expires_delta or timedelta(days=30))  # 30 дней для refresh token
+    expire = datetime.now() + (expires_delta or timedelta(days=JWT_REFRESH_DAYS))
     to_encode.update({"exp": expire})
-    encoded_jwt = jwt.encode(to_encode, settings.REFRESH_TOKEN_SECRET_KEY, algorithm=JWT_ALGORITHM)
+    encoded_jwt = jwt.encode(to_encode, REFRESH_TOKEN_SECRET_KEY, algorithm=JWT_ALGORITHM)
     return encoded_jwt
 
 
@@ -133,7 +146,7 @@ def decode_access_token(token: str):
 # Декодировать refresh token
 def decode_refresh_token(token: str):
     try:
-        payload = jwt.decode(token, settings.REFRESH_TOKEN_SECRET_KEY, algorithms=[JWT_ALGORITHM])
+        payload = jwt.decode(token, REFRESH_TOKEN_SECRET_KEY, algorithms=[JWT_ALGORITHM])
         return payload
     except jwt.ExpiredSignatureError:
         return None

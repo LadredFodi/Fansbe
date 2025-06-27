@@ -5,13 +5,29 @@ services:
       dockerfile: Dockerfile
     restart: always
     ports:
-      - "8001:8000"
+      - "8001:8001"
     depends_on:
-      - db
+      - auth_db
     volumes:
-      - ./auth:/app
+      - ./auth/auth:/app
     env_file:
-      - .env
+      - auth/.env
+    networks:
+      - app-network
+
+  users_service:
+    build:
+      context: ./users
+      dockerfile: Dockerfile
+    restart: always
+    ports:
+      - "8002:8002"
+    depends_on:
+      - users_db
+    volumes:
+      - ./users/users:/app
+    env_file:
+      - users/.env
     networks:
       - app-network
 
@@ -21,25 +37,49 @@ services:
       dockerfile: Dockerfile
     restart: always
     ports:
-      - "8002:8000"
+      - "8003:8003"
     depends_on:
-      - db
+      - posts_db
     volumes:
-      - ./posts:/app
+      - ./posts/posts:/app
     env_file:
-      - .env
+      - posts/.env
     networks:
       - app-network
 
-  db:
+  auth_db:
     image: postgres:15
     restart: always
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: db
+      POSTGRES_DB: auth_db
     volumes:
-      - db_data:/var/lib/postgresql/data
+      - auth_db_data:/var/lib/postgresql/data
+    networks:
+      - app-network
+
+  users_db:
+    image: postgres:15
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: users_db
+    volumes:
+      - users_db_data:/var/lib/postgresql/data
+    networks:
+      - app-network
+
+  posts_db:
+    image: postgres:15
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: posts_db
+    volumes:
+      - posts_db_data:/var/lib/postgresql/data
     networks:
       - app-network
 
@@ -51,7 +91,34 @@ services:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
     depends_on:
       - auth_service
-      - posts_service
+      - users_service
+      - zookeeper
+      - kafka
+    networks:
+      - app-network
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.4.0
+    environment:
+      ZOOKEEPER_CLIENT_PORT: "2181"
+      ZOOKEEPER_TICK_TIME: "2000"
+    networks:
+      - app-network
+
+  kafka:
+    image: confluentinc/cp-kafka:7.4.0
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: "1"
+      KAFKA_ZOOKEEPER_CONNECT: "zookeeper:2181"
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT"
+      KAFKA_INTER_BROKER_LISTENER_NAME: "PLAINTEXT"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
     networks:
       - app-network
 
@@ -60,4 +127,6 @@ networks:
     driver: bridge
 
 volumes:
-  db_data:
+  auth_db_data:
+  users_db_data:
+  posts_db_data:

@@ -1,3 +1,4 @@
+aiokafka==0.10.0
 aiosmtplib==4.0.1
 aiosqlite==0.21.0
 annotated-types==0.7.0
