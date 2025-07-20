@@ -12,4 +12,9 @@ class Profile(Base):
     description = Column(String(250), default='')
     avatar_url = Column(String, nullable=True)
     is_verify = Column(Boolean, default=True)
+    youtube_url = Column(String(250), default='', nullable=True)
+    instagram_url = Column(String(250), default='', nullable=True)
+    tiktok_url = Column(String(250), default='', nullable=True)
+    OFTV_url = Column(String(250), default='', nullable=True)
+   
    
