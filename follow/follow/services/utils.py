@@ -1,12 +1,12 @@
 import jwt
 from fastapi import HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials
-from sqlalchemy import select, and_
-from typing import Optional
+from sqlalchemy import select, and_, func
+from typing import Optional, List, Tuple
 
 from database.db import SessionDep
 from database.models import Follows, Subscribers
-from schemas.schemas import SubscribeType
+from schemas.schemas import SubscribeType, FollowStats, FollowLists
 from config.constants import SubscriptionPrices, SubscriptionType
 from config.settings import settings
 from services.kafka_producer import kafka_producer
@@ -137,6 +137,44 @@ async def unsubscribe_from_user(token: int, target_id: int, db: SessionDep):
         
     await db.delete(subscribe)
     await db.commit()
+
+
+async def get_follow_stats(user_id: int, db: SessionDep) -> FollowStats:
+    # Подсчитываем количество подписок (за кем следит пользователь)
+    following_count = await db.execute(
+        select(func.count()).where(Follows.follower_id == user_id)
+    )
+    following_count = following_count.scalar()
+
+    # Подсчитываем количество подписчиков (кто следит за пользователем)
+    followers_count = await db.execute(
+        select(func.count()).where(Follows.target_id == user_id)
+    )
+    followers_count = followers_count.scalar()
+
+    return FollowStats(
+        following_count=following_count,
+        followers_count=followers_count
+    )
+
+
+async def get_follow_lists(user_id: int, db: SessionDep) -> FollowLists:
+    # Получаем ID пользователей, на которых подписан
+    following_query = await db.execute(
+        select(Follows.target_id).where(Follows.follower_id == user_id)
+    )
+    following_ids = [row[0] for row in following_query]
+
+    # Получаем ID пользователей, которые подписаны
+    followers_query = await db.execute(
+        select(Follows.follower_id).where(Follows.target_id == user_id)
+    )
+    followers_ids = [row[0] for row in followers_query]
+
+    return FollowLists(
+        following_ids=following_ids,
+        followers_ids=followers_ids
+    )
 
 
 # Декодируем JWT
