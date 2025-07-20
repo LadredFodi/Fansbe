@@ -17,6 +17,7 @@ from schemas.user import User, UserVerification
 from schemas.passwords import (
     ChangePassword, ForgotPasswordEmail, ForgotPasswordVerify, ForgotPasswordReset
 )
+from services.kafka_producer import kafka_producer
 
 router = APIRouter()
 
@@ -317,4 +318,14 @@ async def forgot_password_reset(reset_data: ForgotPasswordReset):
         return JSONResponse({"detail": "Пароль успешно изменен"})
     
     return JSONResponse({"detail": "Ошибка при изменении пароля"}, status_code=500)
+    
+
+# Тестовый эндпоинт для отправки события создания пользователя
+@router.post("/test-send-event/{user_id}", response_class=JSONResponse)
+async def test_send_user_created_event(user_id: int):
+    try:
+        await kafka_producer.send_user_created_event(user_id)
+        return JSONResponse({"detail": f"Event sent for user_id: {user_id}"})
+    except Exception as e:
+        return JSONResponse({"detail": f"Error sending event: {str(e)}"}, status_code=500)
     

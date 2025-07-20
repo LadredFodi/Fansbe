@@ -98,7 +98,7 @@ async def update_user_password(email: str, new_password: str):
     async with AsyncSessionLocal() as db:
         try:
             result = await db.execute(
-                select(User).filter(User.email ==email)
+                select(User).filter(User.email==email)
             )
             user = result.scalar_one_or_none()
             

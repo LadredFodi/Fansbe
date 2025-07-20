@@ -8,6 +8,7 @@ services:
       - "8001:8001"
     depends_on:
       - auth_db
+      - kafka
     volumes:
       - ./auth/auth:/app
     env_file:
@@ -24,6 +25,7 @@ services:
       - "8002:8002"
     depends_on:
       - users_db
+      - kafka
     volumes:
       - ./users/users:/app
     env_file:
@@ -44,6 +46,40 @@ services:
       - ./posts/posts:/app
     env_file:
       - posts/.env
+    networks:
+      - app-network
+
+  follows_service:
+    build: 
+      context: ./follow
+      dockerfile: Dockerfile
+    restart: always
+    ports:
+      - "8004:8004"
+    depends_on:
+      - follows_db
+      - kafka
+    volumes:
+      - ./follow/follow:/app
+    env_file:
+      - follow/.env
+    networks:
+      - app-network
+
+  balance_service:
+    build: 
+      context: ./balance
+      dockerfile: Dockerfile
+    restart: always
+    ports:
+      - "8005:8005"
+    depends_on:
+      - balance_db
+      - kafka
+    volumes:
+      - ./balance/balance:/app
+    env_file:
+      - balance/.env
     networks:
       - app-network
 
@@ -83,6 +119,30 @@ services:
     networks:
       - app-network
 
+  follows_db:
+    image: postgres:15
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: follows_db
+    volumes:
+      - follows_db_data:/var/lib/postgresql/data
+    networks:
+      - app-network
+
+  balance_db:
+    image: postgres:15
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: balance_db
+    volumes:
+      - balance_db_data:/var/lib/postgresql/data
+    networks:
+      - app-network
+
   nginx:
     image: nginx:latest
     ports:
@@ -92,6 +152,9 @@ services:
     depends_on:
       - auth_service
       - users_service
+      - posts_service
+      - follows_service
+      - balance_service
       - zookeeper
       - kafka
     networks:
@@ -122,6 +185,19 @@ services:
     networks:
       - app-network
 
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    depends_on:
+      - kafka
+    ports:
+      - "8080:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+      KAFKA_CLUSTERS_0_ZOOKEEPER: zookeeper:2181
+    networks:
+      - app-network
+
 networks:
   app-network:
     driver: bridge
@@ -130,3 +206,5 @@ volumes:
   auth_db_data:
   users_db_data:
   posts_db_data:
+  follows_db_data:
+  balance_db_data:
