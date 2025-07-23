@@ -6,11 +6,11 @@ class Settings(BaseSettings):
     KAFKA_USER_CREATED_TOPIC: str = "user_created"
     KAFKA_PURCHASE_TOPIC: str = "purchase_requests"
     KAFKA_PURCHASE_RESPONSE_TOPIC: str = "purchase_responses"
-    KAFKA_GROUP_ID: str
+    KAFKA_GROUP_ID: str = "balance_service_group"
     
-    SECRET_KEY: str
+    SECRET_KEY: str = "aboba"
     
-    DATABASE_URL: str
+    DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@balance_db:5432/balance_db"
 
     class Config:
         env_file = ".env"

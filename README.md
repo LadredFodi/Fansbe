@@ -538,6 +538,28 @@ Content-Type: application/json
   }
   ```
 
+- **Отправить чаевые другому пользователю**
+  ```
+  POST /balance/tip
+  Authorization: Bearer {token}
+  Content-Type: application/x-www-form-urlencoded
+
+  target_id={user_id}&amount={float}
+  ```
+  Ответ (успех):
+  ```json
+  {
+    "success": true,
+    "message": "{amount} успешно переведено пользователю {target_id}"
+  }
+  ```
+  Ответ (ошибка):
+  ```json
+  {
+    "detail": "Причина ошибки"
+  }
+  ```
+
 ---
 
 ## 👥 Follow Service API

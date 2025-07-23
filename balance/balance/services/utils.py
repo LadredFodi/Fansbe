@@ -2,7 +2,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import logging
 from decimal import Decimal
 from typing import Optional
+import jwt
 
+from config.settings import settings
 from db.models import Balance
 from .selectors import get_balance_by_user_id
 
@@ -132,3 +134,30 @@ async def process_purchase(db: AsyncSession, user_id: int, amount: Decimal) -> d
             "success": False,
             "error": f"Внутренняя ошибка сервиса: {str(e)}"
         }
+
+
+def decode_access_token(token: str) -> int:
+    try:
+        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"])
+        return payload["id"]
+    except Exception as e:
+        logger.error(f"JWT decode error: {e}")
+        return None
+
+
+async def send_tip(db: AsyncSession, from_user_id: int, to_user_id: int, amount: Decimal) -> dict:
+    if from_user_id == to_user_id:
+        return {"success": False, "error": "Нельзя отправить чаевые самому себе"}
+    if amount <= 0:
+        return {"success": False, "error": "Сумма должна быть положительной"}
+    
+    if not await check_balance(db, from_user_id, amount):
+        return {"success": False, "error": "Недостаточно средств на балансе"}
+    
+    if not await deduct_balance(db, from_user_id, amount):
+        return {"success": False, "error": "Ошибка при списании средств"}
+    
+    if not await add_balance(db, to_user_id, amount):
+        await add_balance(db, from_user_id, amount)
+        return {"success": False, "error": "Ошибка при зачислении средств получателю"}
+    return {"success": True, "message": f"{amount} успешно переведено пользователю {to_user_id}"}
