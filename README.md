@@ -309,61 +309,321 @@ Content-Type: application/json
 
 #### Посты
 
-**Получение всех постов**
-```http
-GET /posts/get-posts
-```
+- **Получить все посты**
+  ```
+  GET /posts/all
+  Authorization: Bearer {token}
+  ```
+  Ответ:
+  ```json
+  {
+    "posts": [
+      {
+        "description": "string",
+        "media": [
+          {
+            "url": "/posts/media/filename.jpg",
+            "type": "string"
+          }
+        ],
+        "price": 100.0,
+        "is_closed": false,
+        "is_vip": false,
+        "created_at": "2023-12-01T10:00:00"
+      }
+    ]
+  }
+  ```
 
-Ответ:
-```json
-{
-  "posts": [
+- **Получить мои посты**
+  ```
+  GET /posts/my
+  Authorization: Bearer {token}
+  ```
+
+- **Создать новый пост**
+  ```
+  POST /posts/new
+  Authorization: Bearer {token}
+  Content-Type: multipart/form-data
+
+  request: {
+    "description": "string",
+    "is_closed": false,
+    "is_vip": false,
+    "price": 50.0,
+    "tag_ids": [1, 2]
+  }
+  uploaded_files: [файлы]
+  ```
+  Ответы:
+  - `201`: Пост успешно создан
+  - `400`: Ошибка создания поста
+
+- **Получить медиафайл**
+  ```
+  GET /posts/media/{filename}
+  ```
+
+#### Теги
+
+- **Создать тег**
+  ```
+  POST /posts/tags
+  Authorization: Bearer {token}
+  Content-Type: application/json
+
+  {
+    "name": "string"
+  }
+  ```
+  Ответ:
+  ```json
+  {
+    "id": 1,
+    "name": "string",
+    "user_id": 1
+  }
+  ```
+
+- **Получить свои теги**
+  ```
+  GET /posts/tags/my
+  Authorization: Bearer {token}
+  ```
+  Ответ:
+  ```json
+  [
     {
-      "description": "string",
-      "media": [
-        {
-          "url": "/posts/media/filename.jpg",
-          "type": "string"
-        }
-      ],
-      "price": 100.0,
-      "is_closed": false,
-      "is_vip": false,
-      "created_at": "2023-12-01T10:00:00"
+      "id": 1,
+      "name": "string",
+      "user_id": 1
     }
   ]
-}
-```
+  ```
 
-**Получение моих постов**
-```http
-GET /posts/my-posts
-Authorization: Bearer {token}
-```
+- **Получить тег по ID**
+  ```
+  GET /posts/tags/{tag_id}
+  ```
+  Ответ:
+  ```json
+  {
+    "id": 1,
+    "name": "string",
+    "user_id": 1
+  }
+  ```
 
-**Создание поста**
-```http
-POST /posts/create-new-post
-Authorization: Bearer {token}
-Content-Type: multipart/form-data
+- **Получить посты по тегу**
+  ```
+  GET /posts/tags/{tag_id}/posts
+  Authorization: Bearer {token}
+  ```
+  Ответ:
+  ```json
+  {
+    "posts": [ ... ]
+  }
+  ```
 
-request: {
-  "description": "string",
-  "is_closed": false,
-  "is_vip": false, 
-  "price": 50.0
-}
-uploaded_files: [файлы]
-```
+- **Получить теги пользователя по user_id**
+  ```
+  GET /posts/tags/users/{user_id}
+  ```
+  Ответ:
+  ```json
+  [
+    {
+      "id": 1,
+      "name": "string",
+      "user_id": 1
+    }
+  ]
+  ```
 
-Ответы:
-- `201`: Пост успешно создан
-- `400`: Ошибка создания поста
+#### Лайки
 
-**Получение медиафайлов**
-```http
-GET /posts/media/{filename}
-```
+- **Лайкнуть пост**
+  ```
+  POST /posts/like/{post_id}
+  Authorization: Bearer {token}
+  ```
+  Ответ:
+  - `200`: Пост лайкнут
+  - `400`: Ошибка при лайке
+
+- **Убрать лайк**
+  ```
+  DELETE /posts/unlike/{post_id}
+  Authorization: Bearer {token}
+  ```
+  Ответ:
+  - `200`: Лайк убран
+  - `400`: Ошибка при удалении лайка
+
+- **Получить количество лайков**
+  ```
+  GET /posts/likes/{post_id}/count
+  ```
+  Ответ:
+  ```json
+  {
+    "likes_count": 5
+  }
+  ```
+
+- **Получить пользователей, лайкнувших пост**
+  ```
+  GET /posts/likes/{post_id}
+  ```
+  Ответ:
+  ```json
+  [
+    {
+      "id": 1,
+      "user_id": 2,
+      "post_id": 5
+    }
+  ]
+  ```
+
+---
+
+## 💰 Balance Service API
+
+**Базовый путь:** `/balance`
+
+- **Получить баланс пользователя**
+  ```
+  GET /balance/all-balance?user_id={user_id}
+  ```
+  Ответ:
+  ```json
+  {
+    "balance": {
+      "user_id": 1,
+      "amount": 100.0
+    }
+  }
+  ```
+
+- **Создать баланс вручную (тестовый)**
+  ```
+  POST /balance/create-balance/{user_id}
+  ```
+  Ответ:
+  ```json
+  {
+    "success": true,
+    "balance": {
+      "user_id": 1,
+      "amount": 0.0
+    }
+  }
+  ```
+
+- **Пополнить баланс вручную (тестовый)**
+  ```
+  POST /balance/add-balance/{user_id}?amount=50.0
+  ```
+  Ответ:
+  ```json
+  {
+    "success": true,
+    "balance": {
+      "user_id": 1,
+      "amount": 150.0
+    }
+  }
+  ```
+
+---
+
+## 👥 Follow Service API
+
+**Базовый путь:** `/follows`
+
+- **Подписаться на пользователя**
+  ```
+  POST /follows/follow/{target_id}
+  Authorization: Bearer {token}
+  ```
+  Ответ:
+  ```json
+  {
+    "success": "Теперь вы следуете за {target_id}!"
+  }
+  ```
+
+- **Отписаться от пользователя**
+  ```
+  POST /follows/unfollow/{target_id}
+  Authorization: Bearer {token}
+  ```
+  Ответ:
+  ```json
+  {
+    "success": "Вы больше не следуете за {target_id}!"
+  }
+  ```
+
+- **Оформить платную подписку**
+  ```
+  POST /follows/subscribe/{target_id}
+  Authorization: Bearer {token}
+  Content-Type: application/json
+
+  {
+    "type": "free" // или "paid"
+  }
+  ```
+  Ответ:
+  ```json
+  {
+    "success": "Теперь вы подписаны на {target_id}!"
+  }
+  ```
+
+- **Отписаться от подписки**
+  ```
+  POST /follows/unsubscribe/{target_id}
+  Authorization: Bearer {token}
+  ```
+  Ответ:
+  ```json
+  {
+    "success": "Вы отписались от {target_id}!"
+  }
+  ```
+
+- **Получить статистику подписок**
+  ```
+  GET /follow/stats?target_id={user_id}
+  Authorization: Bearer {token}
+  ```
+  Ответ:
+  ```json
+  {
+    "followers": 10,
+    "following": 5,
+    "subscribers": 3
+  }
+  ```
+
+- **Получить списки подписчиков/подписок**
+  ```
+  GET /follow/lists?target_id={user_id}
+  Authorization: Bearer {token}
+  ```
+  Ответ:
+  ```json
+  {
+    "followers": [1,2,3],
+    "following": [4,5,6],
+    "subscribers": [7,8]
+  }
+  ```
 
 ---
 
