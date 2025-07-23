@@ -83,6 +83,23 @@ services:
     networks:
       - app-network
 
+  stories_service:
+    build: 
+      context: ./stories
+      dockerfile: Dockerfile
+    restart: always
+    ports:
+      - "8006:8006"
+    depends_on:
+      - stories_db
+    volumes:
+      - ./stories/stories:/app
+      - ./stories/media:/app/media
+    env_file:
+      - stories/.env
+    networks:
+      - app-network
+
   auth_db:
     image: postgres:15
     restart: always
@@ -143,6 +160,18 @@ services:
     networks:
       - app-network
 
+  stories_db:
+    image: postgres:15
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: stories_db
+    volumes:
+      - stories_db_data:/var/lib/postgresql/data
+    networks:
+      - app-network
+
   nginx:
     image: nginx:latest
     ports:
@@ -155,6 +184,7 @@ services:
       - posts_service
       - follows_service
       - balance_service
+      - stories_service
       - zookeeper
       - kafka
     networks:
@@ -208,3 +238,4 @@ volumes:
   posts_db_data:
   follows_db_data:
   balance_db_data:
+  stories_db_data:

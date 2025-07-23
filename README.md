@@ -8,11 +8,14 @@
 
 ## Описание проекта
 
-Проект представляет собой **микросервисную архитектуру** с тремя основными сервисами:
+Проект представляет собой **микросервисную архитектуру** с шестью основными сервисами:
 
 1. **Auth Service** (Аутентификация) - порт 8001
 2. **Users Service** (Профили пользователей) - порт 8002  
 3. **Posts Service** (Управление постами) - порт 8003
+4. **Follow Service** (Подписки) - порт 8004
+5. **Balance Service** (Баланс) - порт 8005
+6. **Stories Service** (Истории) - порт 8006
 
 Все запросы проходят через **Nginx reverse proxy** на порт **8000**.
 
@@ -25,6 +28,133 @@ http://localhost:8000
 ```
 http://localhost:8000/{сервис}/{эндпоинт}
 ```
+
+### 🆕 Stories Service API
+
+**Базовый путь:** `/stories`
+
+- **Получить все активные истории**
+  ```
+  GET /stories/all
+  Authorization: Bearer {token}
+  ```
+  Ответ:
+  ```json
+  {
+    "stories": [
+      {
+        "id": 1,
+        "user_id": 1,
+        "media_url": "/stories/media/filename.jpg",
+        "media_type": "image",
+        "caption": "Моя история",
+        "is_active": true,
+        "is_hidden": false,
+        "created_at": "2023-12-01T10:00:00",
+        "expires_at": "2023-12-02T10:00:00",
+        "views_count": 5,
+        "is_viewed": false
+      }
+    ],
+    "total": 1
+  }
+  ```
+
+- **Создать новую историю**
+  ```
+  POST /stories/create
+  Authorization: Bearer {token}
+  Content-Type: multipart/form-data
+
+  story_data: {
+    "caption": "Описание истории"
+  }
+  media_file: [файл]
+  ```
+  Ответ:
+  ```json
+  {
+    "id": 1,
+    "user_id": 1,
+    "media_url": "/stories/media/filename.jpg",
+    "media_type": "image",
+    "caption": "Описание истории",
+    "is_active": true,
+    "is_hidden": false,
+    "created_at": "2023-12-01T10:00:00",
+    "expires_at": "2023-12-02T10:00:00",
+    "views_count": 0,
+    "is_viewed": false
+  }
+  ```
+
+- **Получить мои истории**
+  ```
+  GET /stories/my?include_hidden=false
+  Authorization: Bearer {token}
+  ```
+
+- **Получить истории пользователя**
+  ```
+  GET /stories/user/{user_id}
+  Authorization: Bearer {token}
+  ```
+
+- **Отметить историю как просмотренную**
+  ```
+  POST /stories/{story_id}/view
+  Authorization: Bearer {token}
+  ```
+
+- **Скрыть историю**
+  ```
+  POST /stories/{story_id}/hide
+  Authorization: Bearer {token}
+  ```
+
+- **Показать скрытую историю**
+  ```
+  POST /stories/{story_id}/unhide
+  Authorization: Bearer {token}
+  ```
+
+- **Получить статистику историй**
+  ```
+  GET /stories/stats
+  Authorization: Bearer {token}
+  ```
+  Ответ:
+  ```json
+  {
+    "total_stories": 10,
+    "active_stories": 3,
+    "hidden_stories": 2,
+    "total_views": 150
+  }
+  ```
+
+- **Поиск историй**
+  ```
+  GET /stories/search?q=поисковый_запрос
+  Authorization: Bearer {token}
+  ```
+
+- **Получить популярные истории**
+  ```
+  GET /stories/popular?limit=20
+  Authorization: Bearer {token}
+  ```
+
+- **Получить медиафайл**
+  ```
+  GET /stories/media/{filename}
+  ```
+
+- **Очистка истекших историй**
+  ```
+  POST /stories/cleanup
+  Authorization: Bearer {token}
+  ```
 
 ## Переменные окружения
 
@@ -83,9 +213,17 @@ docker-compose up --build
 - Auth Service доступен на порту 8001 (через /auth)
 - Users Service доступен на порту 8002 (через /users)  
 - Posts Service доступен на порту 8003 (через /posts)
+- Follow Service доступен на порту 8004 (через /follows)
+- Balance Service доступен на порту 8005 (через /balance)
+- Stories Service доступен на порту 8006 (через /stories)
 - Nginx reverse proxy доступен на порту 8000
 
 **Обращаться к API по:** `http://localhost:8000/{service}/{endpoint}`
+
+**Примеры:**
+- `http://localhost:8000/stories/all` - все активные истории
+- `http://localhost:8000/stories/my` - мои истории
+- `http://localhost:8000/stories/create` - создать историю
 
 ---
 
@@ -666,12 +804,18 @@ Swagger UI документация доступна по адресам:
 - **Auth Service**: `http://localhost:8000/auth/docs`
 - **Users Service**: `http://localhost:8000/users/docs`  
 - **Posts Service**: `http://localhost:8000/posts/docs`
+- **Follow Service**: `http://localhost:8000/follows/docs`
+- **Balance Service**: `http://localhost:8000/balance/docs`
+- **Stories Service**: `http://localhost:8000/stories/docs`
 
 ReDoc документация:
 
 - **Auth Service**: `http://localhost:8000/auth/redoc`
 - **Users Service**: `http://localhost:8000/users/redoc`
 - **Posts Service**: `http://localhost:8000/posts/redoc`
+- **Follow Service**: `http://localhost:8000/follows/redoc`
+- **Balance Service**: `http://localhost:8000/balance/redoc`
+- **Stories Service**: `http://localhost:8000/stories/redoc`
 
 ---
 
