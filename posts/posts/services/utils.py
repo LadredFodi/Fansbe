@@ -8,8 +8,8 @@ import os
 import uuid
 
 from db.db import AsyncSessionLocal
-from db.models import Posts, Media, Tags, Likes, post_tags
-from schemas.posts import Post, TagCreate
+from db.models import Posts, Media, Tags, Likes, post_tags, Poll, PollOption, PollVote
+from schemas.posts import Post, TagCreate, PollCreate, PollOptionCreate, PostTypeEnum
 from config.settings import settings
 
 logging.basicConfig(level=logging.INFO)
@@ -82,7 +82,6 @@ async def create_tag(tag_data: TagCreate, user_id: int) -> Tags:
 # Создать пост
 async def create_post(post: Post, uploaded_files: List[UploadFile], user_id: int) -> bool:
     list_file_paths = await upload_files(uploaded_files)
-    
     async with AsyncSessionLocal() as db:
         try:
             new_post = Posts(
@@ -90,11 +89,12 @@ async def create_post(post: Post, uploaded_files: List[UploadFile], user_id: int
                 description=post.description,
                 is_closed=post.is_closed,
                 is_vip=post.is_vip,
-                price=post.price
+                price=post.price,
+                type=post.type
             )
             db.add(new_post)
             await db.flush()
-            
+
             for file_info in list_file_paths:
                 media = Media(
                     post_id=new_post.id,
@@ -102,12 +102,10 @@ async def create_post(post: Post, uploaded_files: List[UploadFile], user_id: int
                     url=file_info['saved_path']
                 )
                 db.add(media)
-            
+
             # Добавляем теги, если они указаны
             if post.tag_ids:
                 logging.info(f"Создание поста: user_id={user_id}, tag_ids={post.tag_ids}")
-                
-                # Сначала проверяем все теги
                 valid_tags = []
                 for tag_id in post.tag_ids:
                     tag_result = await db.execute(
@@ -121,15 +119,12 @@ async def create_post(post: Post, uploaded_files: List[UploadFile], user_id: int
                     if tag:
                         valid_tags.append(tag)
                     else:
-                        # Если тег не найден или не принадлежит пользователю
                         await db.rollback()
                         logging.error(f"Тег с ID {tag_id} не найден для пользователя {user_id}")
                         raise HTTPException(
                             status_code=400, 
                             detail=f"Тег с ID {tag_id} не найден или не принадлежит вам"
                         )
-                
-                # Если все теги валидны, добавляем их к посту через промежуточную таблицу
                 for tag in valid_tags:
                     await db.execute(
                         post_tags.insert().values(
@@ -138,7 +133,16 @@ async def create_post(post: Post, uploaded_files: List[UploadFile], user_id: int
                         )
                     )
                 logging.info(f"Добавлено тегов к посту: {len(valid_tags)}")
-                
+
+            # Если это опрос, создаём Poll и PollOptions
+            if post.type == PostTypeEnum.poll and post.poll:
+                poll = Poll(post_id=new_post.id)
+                db.add(poll)
+                await db.flush()
+                for option in post.poll.options:
+                    poll_option = PollOption(poll_id=poll.id, text=option.text)
+                    db.add(poll_option)
+
             await db.commit()
             return True
         except IntegrityError as e:
@@ -198,6 +202,14 @@ async def unlike_post(post_id: int, user_id: int) -> bool:
             raise HTTPException(status_code=400, detail="Ошибка при удалении лайка")
 
 
+async def check_user_voted_in_poll(poll, user_id: int) -> bool:
+    if not poll or not user_id:
+        return False
+    for option in poll.options:
+        if any(vote.user_id == user_id for vote in getattr(option, 'votes', [])):
+            return True
+    return False
+
 # Форматирует данные поста с информацией о лайках
 async def format_post_data(post, current_user_id=None):
     likes_count = len(post.likes) if post.likes else 0
@@ -206,7 +218,7 @@ async def format_post_data(post, current_user_id=None):
     if current_user_id and post.likes:
         is_liked = any(like.user_id == current_user_id for like in post.likes)
     
-    return {
+    post_data = {
         'id': post.id,
         'description': post.description,
         'media': [{'url': f'/posts/media/{os.path.basename(media.url)}', 'type': media.type} for media in post.media],
@@ -217,4 +229,52 @@ async def format_post_data(post, current_user_id=None):
         'likes_count': likes_count,
         'is_liked': is_liked,
         'created_at': post.created_at.isoformat() if post.created_at else None,
+        'type': post.type.value if hasattr(post.type, 'value') else post.type,
     }
+    # Если это опрос, добавляем poll
+    if post.type.name == 'poll' and post.poll:
+        user_voted = await check_user_voted_in_poll(post.poll, current_user_id)
+        if user_voted:
+            post_data['poll'] = {
+                'id': post.poll.id,
+                'options': [
+                    {
+                        'id': option.id,
+                        'text': option.text,
+                        'votes': len(option.votes) if hasattr(option, 'votes') else 0
+                    } for option in post.poll.options
+                ]
+            }
+        else:
+            post_data['poll'] = {
+                'id': post.poll.id,
+                'options': [
+                    {
+                        'id': option.id,
+                        'text': option.text
+                    } for option in post.poll.options
+                ]
+            }
+    return post_data
+
+
+async def vote_in_poll(option_id: int, user_id: int) -> None:
+    async with AsyncSessionLocal() as db:
+        # Проверяем, существует ли опция
+        option_result = await db.execute(select(PollOption).where(PollOption.id == option_id))
+        option = option_result.scalar_one_or_none()
+        if not option:
+            raise HTTPException(status_code=404, detail="Вариант ответа не найден")
+        # Проверяем, что пользователь не голосовал в этом опросе
+        poll_id = option.poll_id
+        existing_vote = await db.execute(
+            select(PollVote).join(PollOption).where(
+                (PollVote.user_id == user_id) & (PollOption.poll_id == poll_id)
+            )
+        )
+        if existing_vote.scalar_one_or_none():
+            raise HTTPException(status_code=400, detail="Вы уже голосовали в этом опросе")
+        # Сохраняем голос
+        vote = PollVote(option_id=option_id, user_id=user_id)
+        db.add(vote)
+        await db.commit()

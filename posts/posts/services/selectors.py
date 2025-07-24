@@ -4,7 +4,7 @@ from typing import List
 from fastapi import HTTPException
 
 from db.db import AsyncSessionLocal
-from db.models import Posts, Tags, Likes
+from db.models import Posts, Tags, Likes, Poll, PollOption
 from services.utils import decode_access_token
 
 
@@ -15,7 +15,10 @@ async def get_all_posts():
             select(Posts).options(
                 selectinload(Posts.media),
                 selectinload(Posts.tags),
-                selectinload(Posts.likes)
+                selectinload(Posts.likes),
+                selectinload(Posts.poll)
+                    .selectinload(Poll.options)
+                    .selectinload(PollOption.votes)
             )
         )
         return result.scalars().all()
@@ -30,7 +33,10 @@ async def get_my_posts(token: str) -> list[Posts]:
             select(Posts).where(Posts.model_id==user_id).options(
                 selectinload(Posts.media),
                 selectinload(Posts.tags),
-                selectinload(Posts.likes)
+                selectinload(Posts.likes),
+                selectinload(Posts.poll)
+                    .selectinload(Poll.options)
+                    .selectinload(PollOption.votes)
             )
         )
         
@@ -44,7 +50,10 @@ async def get_post_by_id(post_id: int):
             select(Posts).where(Posts.id == post_id).options(
                 selectinload(Posts.media),
                 selectinload(Posts.tags),
-                selectinload(Posts.likes)
+                selectinload(Posts.likes),
+                selectinload(Posts.poll)
+                    .selectinload(Poll.options)
+                    .selectinload(PollOption.votes)
             )
         )
         return result.scalars().first()
@@ -57,7 +66,10 @@ async def get_posts_by_tag(tag_id: int):
             select(Posts).join(Posts.tags).where(Posts.tags.any(id=tag_id)).options(
                 selectinload(Posts.media),
                 selectinload(Posts.tags),
-                selectinload(Posts.likes)
+                selectinload(Posts.likes),
+                selectinload(Posts.poll)
+                    .selectinload(Poll.options)
+                    .selectinload(PollOption.votes)
             )
         )
         return result.scalars().all()

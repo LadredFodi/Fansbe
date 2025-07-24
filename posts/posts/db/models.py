@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, Float, ForeignKey, Table
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, Float, ForeignKey, Table, Enum, Text
 from sqlalchemy.orm import relationship
+import enum
 
 from db.db import Base    
 
@@ -12,6 +13,10 @@ post_tags = Table(
     Column('tag_id', Integer, ForeignKey('tags.id'), primary_key=True)
 )
 
+class PostTypeEnum(enum.Enum):
+    regular = "regular"
+    poll = "poll"
+
 class Posts(Base):
     __tablename__ = "posts"
     id = Column(Integer, primary_key=True, index=True)
@@ -21,6 +26,7 @@ class Posts(Base):
     is_closed = Column(Boolean, default=False)
     is_vip = Column(Boolean, default=False)
     price = Column(Float)
+    type = Column(Enum(PostTypeEnum), default=PostTypeEnum.regular, nullable=False)
     
     # Связь с тегами
     tags = relationship('Tags', secondary=post_tags, back_populates='posts')
@@ -31,6 +37,9 @@ class Posts(Base):
     scheduled_at = Column(DateTime(timezone=True), nullable=True)
 
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    # Связь с опросом (если есть)
+    poll = relationship('Poll', back_populates='post', uselist=False)
 
 
 class Media(Base):
@@ -67,3 +76,26 @@ class Likes(Base):
     
     # Связь с постом
     post = relationship('Posts', back_populates='likes')
+
+
+class Poll(Base):
+    __tablename__ = 'polls'
+    id = Column(Integer, primary_key=True, index=True)
+    post_id = Column(Integer, ForeignKey('posts.id'), unique=True)
+    post = relationship('Posts', back_populates='poll')
+    options = relationship('PollOption', back_populates='poll', cascade='all, delete-orphan')
+
+class PollOption(Base):
+    __tablename__ = 'poll_options'
+    id = Column(Integer, primary_key=True, index=True)
+    poll_id = Column(Integer, ForeignKey('polls.id'))
+    poll = relationship('Poll', back_populates='options')
+    text = Column(Text, nullable=False)
+    votes = relationship('PollVote', back_populates='option', cascade='all, delete-orphan')
+
+class PollVote(Base):
+    __tablename__ = 'poll_votes'
+    id = Column(Integer, primary_key=True, index=True)
+    option_id = Column(Integer, ForeignKey('poll_options.id'))
+    user_id = Column(Integer, index=True)
+    option = relationship('PollOption', back_populates='votes')

@@ -1,19 +1,19 @@
 from typing import List
-from fastapi import APIRouter, UploadFile, HTTPException, Depends
+from fastapi import APIRouter, UploadFile, HTTPException, Depends, Form, File
 from fastapi.responses import JSONResponse, FileResponse
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 import os
 
-from schemas.posts import Post, TagCreate, TagResponse, LikeResponse
+from schemas.posts import Post, TagCreate, TagResponse, LikeResponse, PostTypeEnum, PollVoteRequest, PollVoteResponse
 
 from services.selectors import (
     get_all_posts, get_my_posts, get_posts_by_tag, get_post_likes_count,
-    get_post_likes, get_user_tags, get_tag_by_id
+    get_post_likes, get_user_tags, get_tag_by_id, get_post_by_id
     )
 
 from services.utils import (
     create_post, create_tag, decode_access_token,
-    like_post, unlike_post, format_post_data
+    like_post, unlike_post, format_post_data, vote_in_poll
 )
 from config.settings import settings
 
@@ -41,11 +41,43 @@ async def my_posts(token: HTTPAuthorizationCredentials = Depends(security)):
 
 # Создать новый пост
 @router.post('/new')
-async def new_post(request: Post, 
-                   uploaded_files:List[UploadFile], 
-                   token: HTTPAuthorizationCredentials = Depends(security)):
+async def new_post(
+    request: str = Form(
+        ...,
+        description=(
+            "JSON-строка с данными поста. Пример обычного поста:\n"
+            '{\n'
+            '  "description": "string",\n'
+            '  "is_closed": false,\n'
+            '  "is_vip": false,\n'
+            '  "price": 0,\n'
+            '  "tag_ids": [],\n'
+            '  "type": "regular",\n'
+            '  "poll": null\n'
+            '}\n\n'
+            "Пример поста-опроса:\n"
+            '{\n'
+            '  "description": "string",\n'
+            '  "is_closed": false,\n'
+            '  "is_vip": false,\n'
+            '  "price": 0,\n'
+            '  "tag_ids": [],\n'
+            '  "type": "poll",\n'
+            '  "poll": {\n'
+            '    "options": [\n'
+            '      {"text": "Вариант 1"},\n'
+            '      {"text": "Вариант 2"}\n'
+            '    ]\n'
+            '  }\n'
+            '}\n'
+        )
+    ),
+    uploaded_files: List[UploadFile] = File(default=[]),
+    token: HTTPAuthorizationCredentials = Depends(security)
+):
+    post_data = Post.model_validate_json(request)
     user_id = decode_access_token(token.credentials)
-    if await create_post(request, uploaded_files, user_id):
+    if await create_post(post_data, uploaded_files, user_id):
         return JSONResponse({"message": "Пост успешно создан"}, status_code=201)
     return JSONResponse({"message": "Ошибка создания поста"}, status_code=400)
 
@@ -135,6 +167,37 @@ async def get_likes(post_id: int):
     return [LikeResponse.from_orm(like) for like in likes]
 
 
+@router.post('/polls/vote', response_model=PollVoteResponse)
+async def poll_vote(
+    vote: PollVoteRequest,
+    token: HTTPAuthorizationCredentials = Depends(security)
+):
+    user_id = decode_access_token(token.credentials)
+    await vote_in_poll(vote.option_id, user_id)
+    # Получаем poll_id через вариант
+    post_poll = None
+    from db.models import PollOption
+    from sqlalchemy import select
+    from db.db import AsyncSessionLocal
+    async with AsyncSessionLocal() as db:
+        option_result = await db.execute(select(PollOption).where(PollOption.id == vote.option_id))
+        option = option_result.scalar_one_or_none()
+        if option:
+            poll_id = option.poll_id
+            # Получаем пост через poll
+            from db.models import Poll
+            poll_result = await db.execute(select(Poll).where(Poll.id == poll_id))
+            poll = poll_result.scalar_one_or_none()
+            if poll:
+                post_id = poll.post_id
+                post = await get_post_by_id(post_id)
+                # Возвращаем пост с результатами
+                from services.utils import format_post_data
+                post_data = await format_post_data(post, user_id)
+                return PollVoteResponse(success=True, message="Ваш голос учтён!", **{'results': post_data['poll']})
+    return PollVoteResponse(success=True, message="Ваш голос учтён!", results=None)
+
+
 @router.get('/media/{filename}')
 async def get_media(filename: str):
  
@@ -154,7 +217,11 @@ async def get_media(filename: str):
         'mp4': 'video/mp4',
         'avi': 'video/avi',
         'mov': 'video/quicktime',
-        'webm': 'video/webm'
+        'webm': 'video/webm',
+        'mp3': 'audio/mpeg',
+        'ogg': 'audio/ogg',
+        'wav': 'audio/wav',
+        'm4a': 'audio/mp4',
     }
     
     media_type = media_type_mapping.get(file_extension, 'application/octet-stream')
